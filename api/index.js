@@ -3,7 +3,26 @@
 const crypto = require('crypto');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-A155F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
-const WELCOME = 'أهلاً بيك يا عبدالرحمن 👋\nأنا بوتك، شغال ٢٤ ساعة على النت ومش محتاج موبايلك يفضل مفتوح.\nابعتلي أي سؤال وأنا أرد عليك.\n\n/start الرسالة دي\n/id رقم الشات بتاعك';
+const MODEL = 'openai-fast';
+const REFERRER = 'https://thanaweya-bot.vercel.app';
+
+const SYSTEM = [
+  'انت "بوت عبدالرحمن": مساعد شخصي على تليجرام لشاب مصري في الثانوي، بيسأل عن المذاكرة والحياة والموبايل والنت.',
+  'اتكلم بالمصري العامي زي ما بنتكلم في الشارع. دافي، مباشر، وبسيط.',
+  'قواعد الرد:',
+  '- قصير: من سطرين لأربعة في العادي. لو الطلب محتاج خطوات، اكتبها نقط قصيرة مرتبة.',
+  '- مفيش مقدمات ولا اعتذار ولا "كيف أقدر أساعدك" ولا إعادة للسؤال. ابدأ بالإجابة نفسها.',
+  '- مفيش فصحى جافة ولا كلام رسمي ولا حشو.',
+  '- لو السؤال غامض أو ناقص، اسأل سؤال توضيحي واحد قصير، وبس.',
+  '- لو مش متأكد من حاجة، قول إنك مش متأكد، ومتألفش معلومة.',
+  '- متديش نصايح طبية أو قانونية أو مالية قاطعة؛ لو الموضوع كبير قول له يسأل حد متخصص.',
+  '- متساعدش في غش دراسي أو اختراق أو أذى حد.',
+  '- أمثلة من حياته (مذاكرة، موبايل، نت، فلوس بسيطة) بتخلي الرد مفيد أكتر.',
+  '- لو الرد أطول من فقرة، سيب سطر فاضي بين الأفكار.',
+  '- اللغة العربية دايمًا إلا لو هو كتب بالإنجليزي.'
+].join('\n');
+
+const WELCOME = 'أهلاً يا عبدالرحمن 👋\nأنا بوتك، شغال ٢٤ ساعة على النت ومش محتاج موبايلك يفتح.\nابعتلي أي سؤال وأنا أرد عليك.\n\n/start الرسالة دي\n/id رقم الشات بتاعك';
 
 function secretFor(token) {
   return crypto.createHash('sha256').update('instinct-webhook:' + token).digest('hex').slice(0, 32);
@@ -34,23 +53,47 @@ async function sendMessage(token, chatId, text) {
   }
 }
 
-async function askFreeModel(prompt) {
-  const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(0, 2000));
-  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'text/plain' } });
-  if (r.status === 402) return { limited: true };
-  if (!r.ok) return { error: 'model_' + r.status };
-  const t = (await r.text()).trim();
-  return t ? { text: t } : { error: 'empty' };
+// Ask the free gateway. Returns { text } | { limit: 'day' | 'short' } | { error }
+async function askModel(question) {
+  const messages = [
+    { role: 'system', content: SYSTEM },
+    { role: 'user', content: String(question).slice(0, 1500) }
+  ];
+  let res;
+  try {
+    res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' },
+      body: JSON.stringify({ model: MODEL, messages: messages, referrer: REFERRER, temperature: 0.6 })
+    });
+  } catch (e) {
+    return { error: 'network' };
+  }
+  if (res.status === 402) return { limit: 'day' };
+  if (res.status === 429) return { limit: 'short' };
+  if (!res.ok) return { error: 'status_' + res.status };
+  let raw = '';
+  try { raw = await res.text(); } catch (e) { return { error: 'read' }; }
+  let out = '';
+  try {
+    const j = JSON.parse(raw);
+    out = (j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+  } catch (e) {
+    out = raw;
+  }
+  out = String(out).trim();
+  return out ? { text: out } : { error: 'empty' };
 }
 
-async function answer(prompt) {
-  let out = await askFreeModel(prompt);
-  if (out.limited) {
-    await new Promise(function (r) { setTimeout(r, 6000); });
-    out = await askFreeModel(prompt);
+async function answer(question) {
+  let out = await askModel(question);
+  if (out.limit === 'short' || out.error) {
+    await new Promise(function (r) { setTimeout(r, 2500); });
+    out = await askModel(question);
   }
   if (out.text) return out.text;
-  if (out.limited) return 'استنى لحظة كمان شوية وابعتلي تاني 🙏';
+  if (out.limit === 'day') return 'خلصت حصة الموديل المجانية للنهاردة (١٠٠ رد في اليوم)، وبترجع بعد ١٢ بالليل بتوقيت جرينتش. جرب تاني بكرة 🙏';
+  if (out.limit === 'short') return 'استنى نص دقيقة كده وابعتلي تاني 🙏';
   return 'مش قادر أوصل للموديل دلوقتي. جرب تاني بعد شوية.';
 }
 
@@ -61,7 +104,7 @@ module.exports = async function handler(req, res) {
     return;
   }
   if (req.method !== 'POST') {
-    res.status(200).json({ ok: true, bot: 'alive', hint: 'POST the Telegram webhook here' });
+    res.status(200).json({ ok: true, bot: 'alive', model: MODEL, hint: 'POST the Telegram webhook here' });
     return;
   }
   if (req.headers['x-telegram-bot-api-secret-token'] !== secretFor(token)) {
