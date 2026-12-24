@@ -15,7 +15,7 @@ module.exports = async function handler(req, res) {
   }
   const host = req.headers['x-forwarded-host'] || req.headers.host || process.env.VERCEL_URL || '';
   const base = 'https://' + host;
-  const webhookUrl = base + '/api/bot3';
+  const webhookUrl = base + '/api/bot4';
   const lines = [];
   try {
     const me = await fetch('https://api.telegram.org/bot' + token + '/getMe').then(function (r) { return r.json(); });
