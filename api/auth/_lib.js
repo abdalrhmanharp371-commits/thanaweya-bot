@@ -14,6 +14,7 @@ function origins() {
 
 function cors(req, res) {
   const origin = req.headers.origin || '';
+  if (!origin) return true; // non-browser client (curl, server-to-server): no CORS to enforce
   const ok = origins().indexOf(origin) !== -1;
   if (ok) {
     res.setHeader('Access-Control-Allow-Origin', origin);
